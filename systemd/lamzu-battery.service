@@ -1,0 +1,14 @@
+[Unit]
+Description=LAMZU Mouse Battery Monitor
+After=network.target
+
+[Service]
+Type=simple
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/python3 /usr/local/bin/lamzu-battery-monitor.py
+Restart=always
+RestartSec=5
+User=root
+
+[Install]
+WantedBy=multi-user.target
