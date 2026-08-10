@@ -168,10 +168,11 @@ def read_battery_from_hidraw(last_pct, last_voltage):
                     data = os.read(fd, 64)
                     if len(data) >= 10 and data[0] == REPORT_ID and data[1] == 0x04:
                         voltage = (data[8] << 8) | data[9]
-                        charging = (data[5] != 2)
                         
                         # True battery percentage is reported in data[6]
                         pct = data[6]
+                        # Charging status is reported in data[7] (1 = charging, 0 = discharging)
+                        charging = (data[7] == 1)
                         # Clamp percentage just in case
                         pct = max(0, min(100, pct))
                         
