@@ -140,11 +140,6 @@ def read_battery_from_hidraw(last_pct, last_voltage):
                 content = f.read().upper()
                 if 'LAMZU' not in content:
                     continue
-                # If wired mode, return last known or None so we don't fake 100%
-                if 'F50F' in content:
-                    if last_pct is None:
-                        return None
-                    return (last_pct, True, last_voltage)
         except Exception:
             continue
             
@@ -162,19 +157,51 @@ def read_battery_from_hidraw(last_pct, last_voltage):
                 charging = False
                 pct = None
                 
-                os.write(fd, packet_volt)
+                try:
+                    os.write(fd, packet_volt)
+                except OSError as e:
+                    if e.errno == 32: # Broken pipe in wired mode
+                        import fcntl
+                        try:
+                            # HIDIOCSFEATURE(16)
+                            fcntl.ioctl(fd, 0xC0104806, packet_volt)
+                        except Exception:
+                            continue
+                    else:
+                        continue
+                        
                 r, _, _ = select.select([fd], [], [], 0.2)
                 if fd in r:
                     data = os.read(fd, 64)
                     if len(data) >= 10 and data[0] == REPORT_ID and data[1] == 0x04:
                         voltage = (data[8] << 8) | data[9]
                         
-                        # True battery percentage is reported in data[6]
-                        pct = data[6]
+                        voltage = data[8] << 8 | data[9]
+                        
+                        # Smooth 1-by-1 percentage curve based on LiPo voltage mapping
+                        curve = [
+                            (4150, 100), (4100, 90), (4050, 80), (3980, 70),
+                            (3870, 60), (3780, 50), (3700, 40), (3650, 30),
+                            (3610, 20), (3590, 15), (3550, 10), (3500, 5), (3400, 0)
+                        ]
+                        
+                        if voltage >= curve[0][0]:
+                            pct = 100
+                        elif voltage <= curve[-1][0]:
+                            pct = 0
+                        else:
+                            for i in range(len(curve)-1):
+                                v1, p1 = curve[i]
+                                v2, p2 = curve[i+1]
+                                if v2 < voltage <= v1:
+                                    pct = int(p2 + (voltage - v2) * (p1 - p2) / (v1 - v2))
+                                    break
+                                    
                         # Charging status is reported in data[7] (1 = charging, 0 = discharging)
                         charging = (data[7] == 1)
                         # Clamp percentage just in case
-                        pct = max(0, min(100, pct))
+                        if pct is not None:
+                            pct = max(0, min(100, pct))
                         
                 if pct is not None:
                     return (pct, charging, voltage)
