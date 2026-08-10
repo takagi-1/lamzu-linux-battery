@@ -174,9 +174,15 @@ def read_battery_from_hidraw(last_pct, last_voltage):
                 if fd in r:
                     data = os.read(fd, 64)
                     if len(data) >= 10 and data[0] == REPORT_ID and data[1] == 0x04:
-                        voltage = (data[8] << 8) | data[9]
-                        
                         voltage = data[8] << 8 | data[9]
+                        
+                        # Charging status is reported in data[7] (1 = charging, 0 = discharging)
+                        charging = (data[7] == 1)
+                        
+                        # Charging artificially inflates the terminal voltage by roughly 85mV.
+                        # We subtract this offset so the percentage doesn't suddenly drop when unplugged.
+                        if charging:
+                            voltage = max(0, voltage - 85)
                         
                         # Smooth 1-by-1 percentage curve based on LiPo voltage mapping
                         curve = [
@@ -197,8 +203,6 @@ def read_battery_from_hidraw(last_pct, last_voltage):
                                     pct = int(p2 + (voltage - v2) * (p1 - p2) / (v1 - v2))
                                     break
                                     
-                        # Charging status is reported in data[7] (1 = charging, 0 = discharging)
-                        charging = (data[7] == 1)
                         # Clamp percentage just in case
                         if pct is not None:
                             pct = max(0, min(100, pct))
