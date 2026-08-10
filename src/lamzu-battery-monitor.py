@@ -194,7 +194,7 @@ def main():
     last_charging = False
     last_voltage = 0
     
-    disconnect_timeout = 30
+    disconnect_timeout = 86400 # 24 hours (don't hide when sleeping/charging)
     last_success_time = time.time()
     
     while True:
