@@ -10,8 +10,9 @@ Instead of relying on web drivers or CLI tools to check your battery, this daemo
 - **Native Integration:** Exposes the mouse battery directly to UPower and the kernel's `power_supply` subsystem.
 - **Accurate Li-Ion Chemistry:** Uses a precise voltage-to-percentage discharge curve mapped for 3.7V Lithium-Ion batteries, completely bypassing the mouse's internal, fluctuating percentage calculations.
 - **Charging Status:** Natively detects and displays the "Charging" state (utilizing Apple Magic Mouse AC status protocols for maximum Linux kernel compatibility).
-- **Auto-Hide:** Automatically detects when the mouse goes to sleep, is turned off, or disconnected, and elegantly hides the battery from your system tray after 30 seconds. It recreates it instantly upon wake-up.
-- **Fast & Lightweight:** A simple Python daemon that polls the battery every 5 seconds for real-time accuracy without draining system resources.
+- **Auto-Hide:** Automatically detects when the mouse goes to sleep, is turned off, or disconnected, and elegantly hides the battery from your system tray after 3 seconds. It recreates it instantly upon wake-up.
+- **Fast & Lightweight:** A simple Python daemon that polls the battery every 2 seconds for real-time accuracy without draining system resources.
+- **Wired & Wireless Support:** Seamlessly reads battery and charging states whether you are connected via the 4K Receiver or a direct USB cable.
 - **No Root Needed for Daemon:** Uses `udev` rules to grant non-root access to the necessary `hidraw` and `uhid` devices.
 
 ## Supported Devices
@@ -32,8 +33,8 @@ Simply run the install script:
 This script will:
 1. Copy the udev rules for the Lamzu receiver and `uhid`.
 2. Reload udev rules and set permissions.
-3. Install the Python daemon to `~/.local/bin/`.
-4. Install and start the systemd user service.
+3. Installs the Python daemon to `/usr/local/bin/`.
+4. Installs and starts the systemd system service.
 
 *(You will be prompted for your sudo password to install the udev rules).*
 
@@ -45,19 +46,16 @@ If you prefer to install manually:
    sudo udevadm control --reload-rules && sudo udevadm trigger
    sudo chmod 0666 /dev/uhid
    ```
-2. Make the script executable and copy it to your local bin:
    ```bash
-   chmod +x src/lamzu-battery-monitor.py
-   mkdir -p ~/.local/bin
-   cp src/lamzu-battery-monitor.py ~/.local/bin/
+   sudo chmod +x src/lamzu-battery-monitor.py
+   sudo cp src/lamzu-battery-monitor.py /usr/local/bin/
    ```
 3. Copy and enable the systemd service:
    ```bash
-   mkdir -p ~/.config/systemd/user
-   cp systemd/lamzu-battery.service ~/.config/systemd/user/
-   systemctl --user daemon-reload
-   systemctl --user enable --now lamzu-battery.service
-   systemctl --user restart lamzu-battery.service
+   sudo cp systemd/lamzu-battery.service /etc/systemd/system/
+   sudo systemctl daemon-reload
+   sudo systemctl enable --now lamzu-battery.service
+   sudo systemctl restart lamzu-battery.service
    ```
 
 ## How it works

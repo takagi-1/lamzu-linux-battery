@@ -10,8 +10,9 @@ Pil durumunuzu kontrol etmek için web sürücülerine veya CLI araçlarına gü
 - **Yerel Entegrasyon:** Fare pilini doğrudan UPower'a ve çekirdeğin `power_supply` alt sistemine sunar.
 - **Hassas Li-Ion Kimyası:** Farenin kendi içerisindeki dalgalı çalışan donanımsal yüzde hesabını tamamen devre dışı bırakır. Bunun yerine farenin sensöründen anlık ham "Milivolt (mV)" değerini okur ve gerçek 3.7V Li-Ion batarya deşarj eğrisine göre kusursuz bir yüzde hesaplaması yapar.
 - **Şarj Durumu Algılama:** Farenizin şarja takılıp takılmadığını anlar ve sistemde "Şarj Oluyor" ikonunu çıkartır (Linux çekirdeğinin kandırılması için Apple Magic Mouse protokolleri kullanılmıştır).
-- **Otomatik Gizleme (Auto-Hide):** Fareniz uyku moduna geçtiğinde, kapandığında veya kablosu çıkarıldığında sistemi gereksiz meşgul etmez. 30 saniye içinde masaüstü göstergenizden tamamen kaybolur ve fareyi uyandırdığınız an (hareket ettirdiğinizde) gösterge saniyesinde geri gelir.
-- **Hızlı ve Hafif:** Pili her 5 saniyede bir sorgulayan, sistem kaynaklarını tüketmeden anlık doğruluğu sağlayan hafif bir Python servisi.
+- **Otomatik Gizleme (Auto-Hide):** Fareniz uyku moduna geçtiğinde, kapandığında veya kablosu çıkarıldığında sistemi gereksiz meşgul etmez. 3 saniye içinde masaüstü göstergenizden tamamen kaybolur ve fareyi uyandırdığınız an (hareket ettirdiğinizde) gösterge anında geri gelir.
+- **Hızlı ve Hafif:** Pili her 2 saniyede bir sorgulayan, sistem kaynaklarını tüketmeden anlık doğruluğu sağlayan hafif bir Python servisi.
+- **Kablolu ve Kablosuz Desteği:** Farenizi ister kablosuz (4K Alıcı) ile, isterseniz doğrudan USB kablosuyla (kablolu mod) kullanın; şarj durumunu ve yüzdesini sorunsuz şekilde okumaya devam eder.
 - **Servis İçin Root Gerekmez:** Gerekli `hidraw` ve `uhid` aygıtlarına root olmayan (non-root) erişim izni vermek için `udev` kurallarını kullanır.
 
 ## Desteklenen Aygıtlar
@@ -32,8 +33,8 @@ Kurulum betiğini çalıştırmanız yeterlidir:
 Bu betik şunları yapacaktır:
 1. Lamzu alıcısı ve `uhid` için udev kurallarını kopyalayacak.
 2. udev kurallarını yeniden yükleyecek ve otomatik yetkilendirme (chmod) yapacak.
-3. Python servisini `~/.local/bin/` dizinine kuracak.
-4. systemd kullanıcı servisini kurup başlatacak ve her açılışta güncel çalışmasını sağlayacak.
+3. Python servisini `/usr/local/bin/` dizinine kuracak.
+4. systemd system servisini kurup başlatacak ve her açılışta güncel çalışmasını sağlayacak.
 
 *(udev kurallarını yüklemek için sudo şifreniz istenecektir).*
 
@@ -45,19 +46,16 @@ Manuel olarak kurmayı tercih ederseniz:
    sudo udevadm control --reload-rules && sudo udevadm trigger
    sudo chmod 0666 /dev/uhid
    ```
-2. Betiği çalıştırılabilir (executable) yapın ve yerel bin klasörünüze kopyalayın:
    ```bash
-   chmod +x src/lamzu-battery-monitor.py
-   mkdir -p ~/.local/bin
-   cp src/lamzu-battery-monitor.py ~/.local/bin/
+   sudo chmod +x src/lamzu-battery-monitor.py
+   sudo cp src/lamzu-battery-monitor.py /usr/local/bin/
    ```
 3. systemd servisini kopyalayın ve etkinleştirin:
    ```bash
-   mkdir -p ~/.config/systemd/user
-   cp systemd/lamzu-battery.service ~/.config/systemd/user/
-   systemctl --user daemon-reload
-   systemctl --user enable --now lamzu-battery.service
-   systemctl --user restart lamzu-battery.service
+   sudo cp systemd/lamzu-battery.service /etc/systemd/system/
+   sudo systemctl daemon-reload
+   sudo systemctl enable --now lamzu-battery.service
+   sudo systemctl restart lamzu-battery.service
    ```
 
 ## Nasıl Çalışır?
