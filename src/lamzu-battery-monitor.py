@@ -98,33 +98,34 @@ def destroy_uhid_device(fd):
     os.write(fd, req)
 
 def send_battery_input(fd, percentage, charging):
+    if percentage is None:
+        return
     fmt = "<I H 4096s"
     discharging = not charging
     flags = (1 if charging else 0) | ((1 if discharging else 0) << 1)
+    percentage = max(0, min(100, percentage))
     data = bytes([1, percentage, flags])
     req = struct.pack(fmt, UHID_INPUT2, len(data), data)
     req = req.ljust(4380, b'\x00')
     os.write(fd, req)
 
 def send_get_report_reply(fd, req_id, percentage, charging):
+    if percentage is None:
+        return
     fmt = "<I I H H 4096s"
     discharging = not charging
     flags = (1 if charging else 0) | ((1 if discharging else 0) << 1)
+    percentage = max(0, min(100, percentage))
     data = bytes([1, percentage, flags])
     req = struct.pack(fmt, UHID_GET_REPORT_REPLY, req_id, 0, len(data), data)
     req = req.ljust(4380, b'\x00')
     os.write(fd, req)
 
 def read_battery_from_hidraw(last_pct, last_voltage):
-    # Packet to read exact percentage (BCD format)
-    packet_pct = bytearray(16)
-    packet_pct[0] = REPORT_ID
-    packet_pct[1] = 0x08
-    packet_pct[4] = 0x4C
-    packet_pct[5] = 0x08
-    packet_pct = bytes(packet_pct) + bytes([checksum(bytes(packet_pct))])
-    
-    # Packet to read raw voltage
+    if not os.path.exists('/sys/class/hidraw'):
+        return None
+
+    # Packet to read battery status (voltage & percentage)
     packet_volt = bytearray(16)
     packet_volt[0] = REPORT_ID
     packet_volt[1] = 0x04
@@ -133,73 +134,57 @@ def read_battery_from_hidraw(last_pct, last_voltage):
     for dev in sorted(os.listdir('/sys/class/hidraw')):
         uevent_path = f'/sys/class/hidraw/{dev}/device/uevent'
         try:
+            if not os.path.exists(uevent_path):
+                continue
             with open(uevent_path) as f:
                 content = f.read().upper()
                 if 'LAMZU' not in content:
                     continue
-                # If wired mode, just return the last known percentage and charging state
+                # If wired mode, return last known or default to 100% so we don't crash
                 if 'F50F' in content:
+                    if last_pct is None:
+                        return (100, True, last_voltage)
                     return (last_pct, True, last_voltage)
-        except:
+        except Exception:
             continue
             
         hidraw_path = f'/dev/{dev}'
         try:
-            fd = os.open(hidraw_path, os.O_RDWR)
-            os.set_blocking(fd, False)
+            fd = os.open(hidraw_path, os.O_RDWR | os.O_NONBLOCK)
             try:
-                while True: os.read(fd, 256)
-            except:
-                pass
-            os.set_blocking(fd, True)
-            
-            voltage = last_voltage
-            charging = False
-            pct = None
-            
-            # Read voltage first
-            os.write(fd, packet_volt)
-            r, _, _ = select.select([fd], [], [], 1.0)
-            if fd in r:
-                data = os.read(fd, 64)
-                if len(data) >= 17 and data[0] == REPORT_ID and data[1] == 0x04:
-                    if checksum(data[:16]) == data[16]:
+                try:
+                    while True: os.read(fd, 256)
+                except Exception:
+                    pass
+                os.set_blocking(fd, True)
+                
+                voltage = last_voltage
+                charging = False
+                pct = None
+                
+                os.write(fd, packet_volt)
+                r, _, _ = select.select([fd], [], [], 0.2)
+                if fd in r:
+                    data = os.read(fd, 64)
+                    if len(data) >= 10 and data[0] == REPORT_ID and data[1] == 0x04:
                         voltage = (data[8] << 8) | data[9]
                         charging = (data[5] != 2)
-            
-            # Clear buffer again just in case
-            os.set_blocking(fd, False)
-            try:
-                while True: os.read(fd, 256)
-            except:
-                pass
-            os.set_blocking(fd, True)
-            
-            # Read exact percentage
-            os.write(fd, packet_pct)
-            r, _, _ = select.select([fd], [], [], 1.0)
-            if fd in r:
-                data = os.read(fd, 64)
-                if len(data) >= 17 and data[0] == REPORT_ID and data[1] == 0x08 and data[4] == 0x4C and data[5] == 0x08:
-                    if checksum(data[:16]) == data[16]:
-                        charging = (data[6] != 2) # Also confirms charging state
-                        if voltage == 0 and len(data) >= 12:
-                            # New firmware puts voltage in data[10] (Volts) and data[11] (CentiVolts)
-                            voltage = data[10] * 1000 + data[11] * 10
-                            
-                        # Read the exact battery percentage provided by the mouse in BCD format (data[7])
-                        bcd_val = data[7]
-                        pct = (bcd_val >> 4) * 10 + (bcd_val & 0x0F)
-            
-            os.close(fd)
-            if pct is not None:
-                return (pct, charging, voltage)
-        except Exception as e:
+                        
+                        # True battery percentage is reported in data[6]
+                        pct = data[6]
+                        # Clamp percentage just in case
+                        pct = max(0, min(100, pct))
+                        
+                if pct is not None:
+                    return (pct, charging, voltage)
+            finally:
+                os.close(fd)
+        except Exception:
             continue
     return None
 
 def main():
-    print("Starting LAMZU battery monitor daemon with exact percentage reading...")
+    print("Starting LAMZU battery monitor daemon with exact true percentage (data[6])...")
     
     uhid_fd = None
     device_created = False
@@ -208,29 +193,28 @@ def main():
     last_charging = False
     last_voltage = 0
     
-    # If mouse is disconnected, we wait this many seconds before hiding it
     disconnect_timeout = 30
     last_success_time = time.time()
     
     while True:
-        # Check every 5 seconds
         res = read_battery_from_hidraw(last_pct, last_voltage)
         
         if res is not None:
             pct, charging, voltage = res
             last_success_time = time.time()
             
-            # If the device was hidden/destroyed, we need to recreate it!
             if not device_created:
                 try:
                     if uhid_fd is not None:
-                        os.close(uhid_fd)
-                    uhid_fd = os.open(UHID_DEVICE, os.O_RDWR)
+                        try:
+                            os.close(uhid_fd)
+                        except Exception: pass
+                    uhid_fd = os.open(UHID_DEVICE, os.O_RDWR | os.O_NONBLOCK)
                     create_uhid_device(uhid_fd, "LAMZU Mouse", HID_RDESC)
                     device_created = True
                     print("Mouse reconnected! Created virtual battery device.")
-                except PermissionError:
-                    print(f"Permission denied to {UHID_DEVICE}.")
+                except Exception as e:
+                    print(f"Failed to create {UHID_DEVICE}: {e}")
                     time.sleep(5)
                     continue
             
@@ -239,21 +223,26 @@ def main():
                 last_pct = pct
                 last_charging = charging
                 last_voltage = voltage
-                if device_created:
-                    send_battery_input(uhid_fd, pct, charging)
+                if device_created and pct is not None:
+                    try:
+                        send_battery_input(uhid_fd, pct, charging)
+                    except Exception as e:
+                        print(f"Failed to send input: {e}")
         else:
-            # Failed to read battery (mouse is asleep, disconnected, or out of range)
             if device_created and (time.time() - last_success_time > disconnect_timeout):
                 print(f"Mouse disconnected for {disconnect_timeout}s! Hiding battery device...")
                 try:
                     destroy_uhid_device(uhid_fd)
-                    os.close(uhid_fd)
-                    uhid_fd = None
-                except Exception as e:
-                    print(f"Error hiding device: {e}")
+                except Exception:
+                    pass
+                try:
+                    if uhid_fd is not None:
+                        os.close(uhid_fd)
+                except Exception:
+                    pass
+                uhid_fd = None
                 device_created = False
         
-        # We need to process UHID_GET_REPORT events if the device is active
         poll_end = time.time() + 5.0
         while time.time() < poll_end:
             if device_created and uhid_fd is not None:
@@ -261,16 +250,22 @@ def main():
                 if uhid_fd in r:
                     try:
                         ev = os.read(uhid_fd, 4380)
+                        if len(ev) == 0:
+                            # EOF - device closed or broken
+                            break
                         if len(ev) >= 4:
                             ev_type = struct.unpack("<I", ev[:4])[0]
                             if ev_type == UHID_GET_REPORT:
                                 req_id = struct.unpack("<I", ev[4:8])[0]
                                 if last_pct is not None:
                                     send_get_report_reply(uhid_fd, req_id, last_pct, last_charging)
-                    except Exception as e:
-                        pass
+                    except Exception:
+                        break
+                else:
+                    break
             else:
                 time.sleep(max(0, poll_end - time.time()))
+                break
 
 if __name__ == '__main__':
     main()
