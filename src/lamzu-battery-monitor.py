@@ -140,10 +140,10 @@ def read_battery_from_hidraw(last_pct, last_voltage):
                 content = f.read().upper()
                 if 'LAMZU' not in content:
                     continue
-                # If wired mode, return last known or default to 100% so we don't crash
+                # If wired mode, return last known or None so we don't fake 100%
                 if 'F50F' in content:
                     if last_pct is None:
-                        return (100, True, last_voltage)
+                        return None
                     return (last_pct, True, last_voltage)
         except Exception:
             continue
